@@ -1019,20 +1019,13 @@ export class SolidActions {
       throw new SolidActionsError('getSignalUrls() must be called from within a workflow');
     }
 
-    let runSecret: string;
-    if (scope) {
-      runSecret = scope.runtimeParams.runSecret;
-    } else {
-      const legacyApiKey = process.env.SOLIDACTIONS_API_KEY ?? '';
-      const credentialSeparator = legacyApiKey.indexOf(':');
-      runSecret = credentialSeparator === -1 ? '' : legacyApiKey.slice(credentialSeparator + 1);
-    }
-    if (!runSecret) {
-      throw new SolidActionsError('getSignalUrls() requires a per-run secret');
+    const signalToken = scope ? scope.runtimeParams.signalToken : process.env.SOLIDACTIONS_SIGNAL_TOKEN;
+    if (!signalToken) {
+      throw new SolidActionsError('getSignalUrls() requires a per-run signal token');
     }
 
     const topicParam = topic ? `&topic=${encodeURIComponent(topic)}` : '';
-    const base = `${baseApiUrl}/api/signal/${workflowId}?secret=${encodeURIComponent(runSecret)}`;
+    const base = `${baseApiUrl}/api/signal/${workflowId}?secret=${encodeURIComponent(signalToken)}`;
 
     return {
       base,

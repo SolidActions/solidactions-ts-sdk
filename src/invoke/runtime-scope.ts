@@ -47,8 +47,11 @@ export interface RuntimeParams {
   readonly apiUrl: string;
   /** Complete run-scoped bearer from ctx.api.key. */
   readonly apiKey?: string;
-  /** Per-run credential for public signal URLs (from ctx.run.runSecret). */
-  readonly runSecret: string;
+  /**
+   * Key public signal URLs are built with: ctx.run.signalToken, or
+   * ctx.run.runSecret in a `local` run.
+   */
+  readonly signalToken?: string;
   /**
    * Monotonic durable function-id counter for this run. Each durable operation
    * (step/sleep/recv/send) consumes the next id; mutated in place so a single

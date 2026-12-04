@@ -327,6 +327,7 @@ async function fetchWorkflowInput(url: string, tag: string, apiKey: string): Pro
  *   STEPS_TRIGGER_ID        → ctx.run.triggerId
  *   SOLIDACTIONS_API_KEY    → ctx.run.runSecret (the part after the first `:`)
  *                           → ctx.api.key       (the whole value)
+ *   SOLIDACTIONS_SIGNAL_TOKEN  → ctx.run.signalToken (unset when absent or empty)
  *   SOLIDACTIONS_WORKER_SESSION_ID → ctx.run.workerSessionId
  *   SOLIDACTIONS_API_URL    → ctx.api.url
  *   SOLIDACTIONS__APPID     → ctx.app.appId
@@ -371,12 +372,14 @@ export async function oneShotContextAdapter(transport: Record<string, string>): 
   const apiKey = transport['SOLIDACTIONS_API_KEY'] ?? '';
   const colonIdx = apiKey.indexOf(':');
   const runSecret = colonIdx !== -1 ? apiKey.slice(colonIdx + 1) : '';
+  const signalToken = transport['SOLIDACTIONS_SIGNAL_TOKEN'];
 
   const run = {
     runUuid: transport['SOLIDACTIONS_RUN_ID'] ?? '',
     triggerId: transport['STEPS_TRIGGER_ID'] ?? '',
     runSecret,
     workerSessionId: transport['SOLIDACTIONS_WORKER_SESSION_ID'] ?? '',
+    ...(signalToken ? { signalToken } : {}),
   };
 
   // --- api ---
@@ -470,11 +473,13 @@ export async function residentContextAdapter(body: ResidentRunBody): Promise<Inv
   const apiKey = env['SOLIDACTIONS_API_KEY'] ?? '';
   const colonIdx = apiKey.indexOf(':');
   const runSecretFromKey = colonIdx !== -1 ? apiKey.slice(colonIdx + 1) : '';
+  const signalToken = env['SOLIDACTIONS_SIGNAL_TOKEN'];
   const run = {
     runUuid: env['SOLIDACTIONS_RUN_ID'] ?? '',
     triggerId: String(body.triggerId ?? env['STEPS_TRIGGER_ID'] ?? ''),
     runSecret: body.runSecret ?? runSecretFromKey,
     workerSessionId: env['SOLIDACTIONS_WORKER_SESSION_ID'] ?? body.workerSessionId ?? '',
+    ...(signalToken ? { signalToken } : {}),
   };
 
   const api = { url: env['SOLIDACTIONS_API_URL'] ?? '', key: apiKey };

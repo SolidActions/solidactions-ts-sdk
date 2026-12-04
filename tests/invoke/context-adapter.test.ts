@@ -136,6 +136,37 @@ it('WITHOUT a manifest (legacy/local), falls back to scanning non-reserved keys 
   expect(env.GCAL).toBe('live::gcal::abc|u');
 });
 
+// --- SOLIDACTIONS_SIGNAL_TOKEN → ctx.run.signalToken ---
+
+it('reads SOLIDACTIONS_SIGNAL_TOKEN from the transport into ctx.run.signalToken and keeps it out of ctx.vars', async () => {
+  const ctx = await oneShotContextAdapter({
+    SOLIDACTIONS_API_KEY: '7:secret',
+    SOLIDACTIONS_SIGNAL_TOKEN: 'signal-token',
+    MY_FLAG: 'on',
+  });
+  expect(ctx.run).toHaveProperty('signalToken', 'signal-token');
+  expect(Object.keys(ctx.vars)).toEqual(['MY_FLAG']);
+});
+
+it('with a manifest that lists SOLIDACTIONS_SIGNAL_TOKEN, still maps it to ctx.run.signalToken and keeps it out of ctx.vars', async () => {
+  const ctx = await oneShotContextAdapter({
+    SOLIDACTIONS__VAR_KEYS: 'MY_FLAG,SOLIDACTIONS_SIGNAL_TOKEN',
+    SOLIDACTIONS_SIGNAL_TOKEN: 'signal-token',
+    MY_FLAG: 'on',
+  });
+  expect(ctx.run).toHaveProperty('signalToken', 'signal-token');
+  expect(Object.keys(ctx.vars)).toEqual(['MY_FLAG']);
+});
+
+it.each([undefined, ''])('leaves ctx.run.signalToken unset when SOLIDACTIONS_SIGNAL_TOKEN is %j', async (value) => {
+  const ctx = await oneShotContextAdapter({
+    SOLIDACTIONS_API_KEY: '7:secret',
+    ...(value === undefined ? {} : { SOLIDACTIONS_SIGNAL_TOKEN: value }),
+  });
+  expect(ctx.run.runSecret).toBe('secret');
+  expect(ctx.run).not.toHaveProperty('signalToken');
+});
+
 it('throws a descriptive error on malformed WORKFLOW_INPUT', async () => {
   await expect(oneShotContextAdapter({ WORKFLOW_INPUT: '{bad json' })).rejects.toThrow(
     '[ContextAdapter] WORKFLOW_INPUT contains invalid JSON',

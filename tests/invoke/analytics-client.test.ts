@@ -447,7 +447,6 @@ function scopeFor(s: TestServer, primitives: DurablePrimitives | undefined): Run
       appVersion: '1',
       apiUrl: s.apiUrl,
       apiKey: API_KEY,
-      runSecret: 'secret',
       functionIDCounter: 0,
     },
     primitives,
