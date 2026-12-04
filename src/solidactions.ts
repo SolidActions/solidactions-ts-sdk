@@ -113,7 +113,7 @@ import { createDoc } from './docs';
 // NOT merely when the legacy executor or globalParams is deleted.
 import { assertNotInRetriedStep, getCurrentPrimitives, getCurrentScope, nextFunctionID } from './invoke/runtime-scope';
 import { invokeStartChildWorkflow, invokeStartChildWorkflowByName } from './invoke/child-workflow';
-import type { WorkflowDescriptor, InvokeResult, InvokeCtx } from './invoke/types';
+import type { WorkflowDescriptor, InvokeCtx } from './invoke/types';
 // Task A.1 (Blaxel MVP): run-status-lifecycle extracted from SolidActions.run()
 // so runResident() can reuse the exact wire shapes without drift. Static import
 // is safe: secret-redaction is a leaf module (no transitive deps that
@@ -1019,20 +1019,13 @@ export class SolidActions {
       throw new SolidActionsError('getSignalUrls() must be called from within a workflow');
     }
 
-    let runSecret: string;
-    if (scope) {
-      runSecret = scope.runtimeParams.runSecret;
-    } else {
-      const legacyApiKey = process.env.SOLIDACTIONS_API_KEY ?? '';
-      const credentialSeparator = legacyApiKey.indexOf(':');
-      runSecret = credentialSeparator === -1 ? '' : legacyApiKey.slice(credentialSeparator + 1);
-    }
-    if (!runSecret) {
-      throw new SolidActionsError('getSignalUrls() requires a per-run secret');
+    const signalToken = scope ? scope.runtimeParams.signalToken : process.env.SOLIDACTIONS_SIGNAL_TOKEN;
+    if (!signalToken) {
+      throw new SolidActionsError('getSignalUrls() requires a per-run signal token');
     }
 
     const topicParam = topic ? `&topic=${encodeURIComponent(topic)}` : '';
-    const base = `${baseApiUrl}/api/signal/${workflowId}?secret=${encodeURIComponent(runSecret)}`;
+    const base = `${baseApiUrl}/api/signal/${workflowId}?secret=${encodeURIComponent(signalToken)}`;
 
     return {
       base,

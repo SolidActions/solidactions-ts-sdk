@@ -217,6 +217,7 @@ interface InvokeCtxRun {
   triggerId: string | number; // the trigger that started this run
   runUuid: string; // unique id of this run
   runSecret: string; // per-run secret — treat as a secret
+  signalToken?: string; // answers only this run's signals; absent when the host sends none
   workerSessionId: string; // worker session that executed the run
 }
 ```
@@ -867,7 +868,8 @@ static getSignalUrls(topic?: string): {
 
 - Must be called from within a workflow `run` function.
 - Returns URLs that send signals to the current workflow via the platform's signal API.
-- Every returned URL includes the current run's per-run credential. Treat these URLs as secrets: do not log them or forward them beyond the intended recipient.
+- Every returned URL carries the run's signal token (`SOLIDACTIONS_SIGNAL_TOKEN`), a key that only answers this run's signals. Treat these URLs as secrets: do not log them or forward them beyond the intended recipient.
+- Needs `@solidactions/sdk` 0.12.1 or newer on the platform: upgrade the dependency and redeploy.
 
 ```typescript
 export const approvalUrls = defineWorkflow<{ id: string }, void>({
@@ -884,8 +886,8 @@ export const approvalUrls = defineWorkflow<{ id: string }, void>({
       { name: 'notifyManager' },
     );
 
-    const decision = await SolidActions.recv<string>('approval', 86400);
-    // decision will be 'approve' or 'reject' based on which URL was clicked
+    const decision = await SolidActions.recv<{ choice: string }>('approval', 86400);
+    // null if nobody answered in time; decision.choice is 'approve' or 'reject', after the link that was clicked
   },
 });
 ```

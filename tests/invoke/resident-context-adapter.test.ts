@@ -28,6 +28,36 @@ it('maps body → typed ctx with mode "resident"; identity comes from the body, 
   expect(ctx.app).toEqual({ appId: 'app', appVersion: 'v1', tenantId: 't' });
 });
 
+it.each<{ name: string; manifest: Record<string, string> }>([
+  { name: 'without a manifest', manifest: {} },
+  { name: 'with a manifest that lists it', manifest: { SOLIDACTIONS__VAR_KEYS: 'MY_FLAG,SOLIDACTIONS_SIGNAL_TOKEN' } },
+])(
+  'reads SOLIDACTIONS_SIGNAL_TOKEN from envVars into ctx.run.signalToken and keeps it out of ctx.vars ($name)',
+  async ({ manifest }) => {
+    const ctx = await residentContextAdapter(
+      body({ ...manifest, SOLIDACTIONS_SIGNAL_TOKEN: 'signal-token', MY_FLAG: 'on' }),
+    );
+    expect(ctx.run).toHaveProperty('signalToken', 'signal-token');
+    expect(Object.keys(ctx.vars)).toEqual(['MY_FLAG']);
+  },
+);
+
+it.each([undefined, ''])(
+  'leaves ctx.run.signalToken unset when envVars.SOLIDACTIONS_SIGNAL_TOKEN is %j, whatever process.env holds',
+  async (value) => {
+    const priorSignalToken = process.env.SOLIDACTIONS_SIGNAL_TOKEN;
+    process.env.SOLIDACTIONS_SIGNAL_TOKEN = 'process-env-token';
+    try {
+      const ctx = await residentContextAdapter(body(value === undefined ? {} : { SOLIDACTIONS_SIGNAL_TOKEN: value }));
+      expect(ctx.run.runSecret).toBe('secret');
+      expect(ctx.run).not.toHaveProperty('signalToken');
+    } finally {
+      if (priorSignalToken === undefined) delete process.env.SOLIDACTIONS_SIGNAL_TOKEN;
+      else process.env.SOLIDACTIONS_SIGNAL_TOKEN = priorSignalToken;
+    }
+  },
+);
+
 it('takes runUuid + workerSessionId from envVars when present (SOLIDACTIONS_RUN_ID / SOLIDACTIONS_WORKER_SESSION_ID)', async () => {
   const ctx = await residentContextAdapter(
     body({ WORKFLOW_INPUT: '{}', SOLIDACTIONS_RUN_ID: 'run-xyz', SOLIDACTIONS_WORKER_SESSION_ID: 'ws-env' }),

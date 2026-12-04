@@ -303,7 +303,8 @@ export async function invoke<I, O>(workflow: WorkflowDescriptor<I, O>, ctx: Invo
     // path without reading SOLIDACTIONS_API_URL/APP_URL.
     apiUrl: ctx.api.url,
     apiKey: ctx.api.key,
-    runSecret: ctx.run.runSecret,
+    // A local run has no host to send a signal token, so its run secret stands in.
+    signalToken: ctx.run.signalToken ?? (ctx.mode === 'local' ? ctx.run.runSecret : undefined),
     functionIDCounter: 0,
   };
   // Build the durable primitives once; attach to ctx (for descriptor bodies that

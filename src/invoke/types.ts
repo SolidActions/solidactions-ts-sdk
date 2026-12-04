@@ -5,6 +5,8 @@ export interface InvokeCtxRun {
   triggerId: string | number;
   runUuid: string;
   runSecret: string;
+  /** Key that answers only this run's signals (`SOLIDACTIONS_SIGNAL_TOKEN`); absent when the host sends none. */
+  signalToken?: string;
   workerSessionId: string;
 }
 export interface InvokeCtxApp {

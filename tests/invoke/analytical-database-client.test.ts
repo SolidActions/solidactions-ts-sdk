@@ -101,7 +101,6 @@ describe('analytical database client', () => {
       appVersion: '1',
       apiUrl: `${url}/runtime`,
       apiKey: 'scope:key',
-      runSecret: 'secret',
       functionIDCounter: 0,
     };
     try {

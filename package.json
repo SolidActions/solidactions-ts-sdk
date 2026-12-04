@@ -1,6 +1,6 @@
 {
   "name": "@solidactions/sdk",
-  "version": "0.12.0",
+  "version": "0.12.1",
   "description": "SolidActions SDK - Durable workflow execution framework",
   "license": "MIT",
   "files": [
@@ -90,7 +90,7 @@
     "koa": "^3.2.1",
     "serialize-error": "8.1.0",
     "superjson": "^1.13.3",
-    "ws": "^8.21.0",
+    "ws": "^8.23.1",
     "yaml": "^2.9.0"
   },
   "lint-staged": {

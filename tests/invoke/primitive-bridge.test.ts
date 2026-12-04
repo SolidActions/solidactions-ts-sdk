@@ -22,19 +22,22 @@
  *
  * The NON-invoke-scope legacy bridge is generally guarded by the existing
  * jsapi/workflow_input tests. getSignalUrls is also covered here because its
- * per-run credential has distinct invoke-context and legacy-env sources.
+ * signal token has distinct invoke-context and process-env sources.
  */
 /* eslint-disable @typescript-eslint/require-await --
  * The workflow fixtures are intentionally `async` (matching the one-shot
  * run() contract) even when a body has no await — that is the shape under
  * test, not a mistake. */
 import { expectProcessExit } from './helpers-exit';
-import { setUpSolidActionsTestServer } from '../helpers';
+import { setUpSolidActionsTestServer, makeCtx } from '../helpers';
 import { SolidActions } from '../../src';
 import { MockHttpServer } from '../../src/testing/mock_server';
 import { SolidActionsJSON } from '../../src/serialization';
 import { runWithTopContext } from '../../src/context';
 import { SolidActionsError } from '../../src/error';
+import { invoke } from '../../src/invoke/invoke';
+import { defineWorkflow } from '../../src/invoke/define-workflow';
+import { __clearRegistry } from '../../src/invoke/registry';
 
 let srv: MockHttpServer;
 
@@ -116,9 +119,7 @@ it('setEvent bridges to the invoke-scoped engine (no launch error, invoke identi
   expect(srv.lastWorkflowComplete()!.status).toBe('completed');
 
   // PUT /runs/status/<RUN_ID>/events/progress with the serialized value.
-  const eventPut = srv.requestLog.find(
-    (e) => e.method === 'PUT' && e.path.endsWith(`/${RUN_ID}/events/progress`),
-  );
+  const eventPut = srv.requestLog.find((e) => e.method === 'PUT' && e.path.endsWith(`/${RUN_ID}/events/progress`));
   expect(eventPut).toBeTruthy();
   const body = eventPut!.body as { functionID: number; value: string };
   expect(typeof body.functionID).toBe('number');
@@ -141,9 +142,7 @@ it('send bridges to the invoke-scoped engine and supports a cross-workflow desti
 
   // POST /runs/status/<destinationID>/messages — destination is the OTHER
   // workflow (cross-workflow), sender is the invoke-scope workflowID.
-  const msgPost = srv.requestLog.find(
-    (e) => e.method === 'POST' && e.path.endsWith(`/${OTHER_WF}/messages`),
-  );
+  const msgPost = srv.requestLog.find((e) => e.method === 'POST' && e.path.endsWith(`/${OTHER_WF}/messages`));
   expect(msgPost).toBeTruthy();
   const body = msgPost!.body as { senderWorkflowID: string; functionID: number; message: string; topic?: string };
   expect(body.senderWorkflowID).toBe(RUN_ID);
@@ -171,9 +170,7 @@ it('respond bridges to the invoke-scoped engine and the webhook PUT is awaited b
   const webhookIdx = srv.requestLog.findIndex(
     (e) => e.method === 'PUT' && e.path.endsWith(`/${RUN_ID}/webhook-output`),
   );
-  const completeIdx = srv.requestLog.findIndex(
-    (e) => e.method === 'POST' && e.path.endsWith('/workflow-complete'),
-  );
+  const completeIdx = srv.requestLog.findIndex((e) => e.method === 'POST' && e.path.endsWith('/workflow-complete'));
   expect(webhookIdx).toBeGreaterThanOrEqual(0);
   expect(completeIdx).toBeGreaterThanOrEqual(0);
   expect(webhookIdx).toBeLessThan(completeIdx);
@@ -198,17 +195,17 @@ it('workflowID getter resolves from the invoke scope (legacy-API body sees ctx.r
   expect(seenIsWithin).toBe(true);
 });
 
-it('getSignalUrls builds credentialed URLs from invoke ctx, not process.env', async () => {
+it('getSignalUrls builds URLs with the signal token from invoke ctx, not process.env', async () => {
   let urls: { base: string; approve: string; reject: string; custom: (a: string) => string } | undefined;
-  const runSecret = 'invoke secret/+?&=';
-  const encodedSecret = encodeURIComponent(runSecret);
+  const signalToken = 'signal token/+?&=';
+  const encodedToken = encodeURIComponent(signalToken);
   const topic = 'approval /+?&=';
   const encodedTopic = encodeURIComponent(topic);
   const wf = SolidActions.registerWorkflow(
     async () => {
-      // The adapter has already captured ctx.run.runSecret. A conflicting
+      // The adapter has already captured ctx.run.signalToken. A conflicting
       // process env value must not influence getSignalUrls inside invoke scope.
-      process.env.SOLIDACTIONS_API_KEY = 'wrong-trigger:wrong-secret';
+      process.env.SOLIDACTIONS_SIGNAL_TOKEN = 'other-token';
       urls = SolidActions.getSignalUrls(topic);
       return 'ok';
     },
@@ -221,50 +218,71 @@ it('getSignalUrls builds credentialed URLs from invoke ctx, not process.env', as
     mockEnv({
       WORKFLOW_INPUT: '{}',
       APP_URL: 'http://legacy-should-not-be-used.invalid',
-      SOLIDACTIONS_API_KEY: `test-trigger:${runSecret}`,
+      SOLIDACTIONS_API_KEY: 'test-trigger:api-key-part',
+      SOLIDACTIONS_SIGNAL_TOKEN: signalToken,
     }),
   );
 
   expect(code).toBe(0);
   expect(urls).toBeTruthy();
-  const base = `${srv.baseUrl}/api/signal/${RUN_ID}?secret=${encodedSecret}`;
+  const base = `${srv.baseUrl}/api/signal/${RUN_ID}?secret=${encodedToken}`;
   expect(urls!.base).toBe(base);
   expect(urls!.approve).toBe(`${base}&choice=approve&topic=${encodedTopic}`);
   expect(urls!.reject).toBe(`${base}&choice=reject&topic=${encodedTopic}`);
   expect(urls!.custom('escalate')).toBe(`${base}&choice=escalate&topic=${encodedTopic}`);
   expect(urls!.base).not.toContain('legacy-should-not-be-used');
+  for (const url of [urls!.base, urls!.approve, urls!.reject, urls!.custom('escalate')]) {
+    expect(url).not.toContain('api-key-part');
+    expect(url).not.toContain(encodeURIComponent('api-key-part'));
+  }
 });
 
-it('getSignalUrls fails instead of emitting a secretless URL in invoke scope', async () => {
-  const wf = SolidActions.registerWorkflow(async () => SolidActions.getSignalUrls(), {
-    name: 'primitive-bridge-signalUrls-missing-secret',
-  });
+it.each([undefined, ''])(
+  'getSignalUrls fails the invoke-scope run when the signal token is missing (%j)',
+  async (signalToken) => {
+    const priorSignalToken = process.env.SOLIDACTIONS_SIGNAL_TOKEN;
+    delete process.env.SOLIDACTIONS_SIGNAL_TOKEN;
+    const wf = SolidActions.registerWorkflow(async () => SolidActions.getSignalUrls(), {
+      name: `primitive-bridge-signalUrls-missing-token-${signalToken === undefined ? 'unset' : 'empty'}`,
+    });
 
-  const code = await expectProcessExit(
-    () => SolidActions.run(wf),
-    mockEnv({ WORKFLOW_INPUT: '{}', SOLIDACTIONS_API_KEY: 'test-trigger:' }),
-  );
+    try {
+      const code = await expectProcessExit(
+        () => SolidActions.run(wf),
+        mockEnv({
+          WORKFLOW_INPUT: '{}',
+          SOLIDACTIONS_API_KEY: 'test-trigger:api-key-part',
+          ...(signalToken === undefined ? {} : { SOLIDACTIONS_SIGNAL_TOKEN: signalToken }),
+        }),
+      );
 
-  expect(code).toBe(1);
-  expect(srv.lastWorkflowComplete()).toMatchObject({
-    status: 'failed',
-    error: 'getSignalUrls() requires a per-run secret',
-  });
-});
+      expect(code).toBe(1);
+      expect(srv.lastWorkflowComplete()).toMatchObject({
+        status: 'failed',
+        error: 'getSignalUrls() requires a per-run signal token',
+      });
+    } finally {
+      if (priorSignalToken === undefined) delete process.env.SOLIDACTIONS_SIGNAL_TOKEN;
+      else process.env.SOLIDACTIONS_SIGNAL_TOKEN = priorSignalToken;
+    }
+  },
+);
 
-it('getSignalUrls builds credentialed URLs from the legacy triggerId:runSecret credential', async () => {
+it('getSignalUrls builds URLs with SOLIDACTIONS_SIGNAL_TOKEN outside an invoke scope', async () => {
   const priorApiUrl = process.env.SOLIDACTIONS_API_URL;
   const priorApiKey = process.env.SOLIDACTIONS_API_KEY;
-  const runSecret = 'legacy:secret /+?&=';
-  const encodedSecret = encodeURIComponent(runSecret);
+  const priorSignalToken = process.env.SOLIDACTIONS_SIGNAL_TOKEN;
+  const signalToken = 'legacy:signal /+?&=';
+  const encodedToken = encodeURIComponent(signalToken);
 
   process.env.SOLIDACTIONS_API_URL = `${srv.baseUrl}/api/internal`;
-  process.env.SOLIDACTIONS_API_KEY = `legacy-trigger:${runSecret}`;
+  process.env.SOLIDACTIONS_API_KEY = 'legacy-trigger:api-key-part';
+  process.env.SOLIDACTIONS_SIGNAL_TOKEN = signalToken;
 
   try {
     await runWithTopContext({ workflowId: RUN_ID }, async () => {
       const urls = SolidActions.getSignalUrls('approval');
-      const base = `${srv.baseUrl}/api/signal/${RUN_ID}?secret=${encodedSecret}`;
+      const base = `${srv.baseUrl}/api/signal/${RUN_ID}?secret=${encodedToken}`;
 
       expect(urls.base).toBe(base);
       expect(urls.approve).toBe(`${base}&choice=approve&topic=approval`);
@@ -276,27 +294,66 @@ it('getSignalUrls builds credentialed URLs from the legacy triggerId:runSecret c
     else process.env.SOLIDACTIONS_API_URL = priorApiUrl;
     if (priorApiKey === undefined) delete process.env.SOLIDACTIONS_API_KEY;
     else process.env.SOLIDACTIONS_API_KEY = priorApiKey;
+    if (priorSignalToken === undefined) delete process.env.SOLIDACTIONS_SIGNAL_TOKEN;
+    else process.env.SOLIDACTIONS_SIGNAL_TOKEN = priorSignalToken;
   }
 });
 
-it.each([undefined, 'legacy-trigger', 'legacy-trigger:'])(
-  'getSignalUrls rejects a missing legacy run secret (%s)',
-  async (apiKey) => {
+it.each([undefined, ''])(
+  'getSignalUrls rejects a missing signal token outside an invoke scope (%j)',
+  async (signalToken) => {
     const priorApiKey = process.env.SOLIDACTIONS_API_KEY;
-    if (apiKey === undefined) delete process.env.SOLIDACTIONS_API_KEY;
-    else process.env.SOLIDACTIONS_API_KEY = apiKey;
+    const priorSignalToken = process.env.SOLIDACTIONS_SIGNAL_TOKEN;
+    process.env.SOLIDACTIONS_API_KEY = 'legacy-trigger:api-key-part';
+    if (signalToken === undefined) delete process.env.SOLIDACTIONS_SIGNAL_TOKEN;
+    else process.env.SOLIDACTIONS_SIGNAL_TOKEN = signalToken;
 
     try {
       await runWithTopContext({ workflowId: RUN_ID }, async () => {
         expect(() => SolidActions.getSignalUrls()).toThrow(SolidActionsError);
-        expect(() => SolidActions.getSignalUrls()).toThrow('getSignalUrls() requires a per-run secret');
+        expect(() => SolidActions.getSignalUrls()).toThrow('getSignalUrls() requires a per-run signal token');
       });
     } finally {
       if (priorApiKey === undefined) delete process.env.SOLIDACTIONS_API_KEY;
       else process.env.SOLIDACTIONS_API_KEY = priorApiKey;
+      if (priorSignalToken === undefined) delete process.env.SOLIDACTIONS_SIGNAL_TOKEN;
+      else process.env.SOLIDACTIONS_SIGNAL_TOKEN = priorSignalToken;
     }
   },
 );
+
+it.each([
+  { signalToken: undefined, expected: 'local-dev' },
+  { signalToken: 'local-signal-token', expected: 'local-signal-token' },
+])('getSignalUrls in a local-mode context builds links with secret=$expected', async ({ signalToken, expected }) => {
+  __clearRegistry();
+  const wf = defineWorkflow({
+    name: 'primitive-bridge-signalUrls-local',
+    run: async () => SolidActions.getSignalUrls('approval'),
+  });
+
+  // The shape the CLI's local run builds: mode 'local', runSecret 'local-dev'.
+  const result = await invoke(
+    wf,
+    makeCtx(srv, {
+      input: {},
+      mode: 'local',
+      run: {
+        triggerId: 'test-trigger',
+        runUuid: RUN_ID,
+        runSecret: 'local-dev',
+        workerSessionId: 'test-worker-session',
+        ...(signalToken === undefined ? {} : { signalToken }),
+      },
+    }),
+  );
+
+  const base = `${srv.baseUrl}/api/signal/${RUN_ID}?secret=${expected}`;
+  expect(result).toMatchObject({
+    status: 'completed',
+    output: { base, approve: `${base}&choice=approve&topic=approval` },
+  });
+});
 
 it('recv bridges to the invoke-scoped engine: no message → suspends (exit 0, /wait posted, timeout preserved)', async () => {
   const wf = SolidActions.registerWorkflow(
