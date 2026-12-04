@@ -886,8 +886,8 @@ export const approvalUrls = defineWorkflow<{ id: string }, void>({
       { name: 'notifyManager' },
     );
 
-    const decision = await SolidActions.recv<string>('approval', 86400);
-    // decision will be 'approve' or 'reject' based on which URL was clicked
+    const decision = await SolidActions.recv<{ choice: string }>('approval', 86400);
+    // null if nobody answered in time; decision.choice is 'approve' or 'reject', after the link that was clicked
   },
 });
 ```
