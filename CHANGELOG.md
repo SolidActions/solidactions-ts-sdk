@@ -4,6 +4,8 @@
 
 PATCH: `SolidActions.getSignalUrls()` builds its links with the run's signal token (`SOLIDACTIONS_SIGNAL_TOKEN`). Upgrade the dependency and redeploy. Projects on `^0.11` or older must move to `^0.12.1` for approval links to work. On a hosted run without a signal token the call throws `getSignalUrls() requires a per-run signal token`.
 
+Updates the `ws` dependency to 8.23.1.
+
 ## 0.12.0
 
 MINOR: Step retry settings now work on hosted runs. `retriesAllowed`, `intervalSeconds`, `maxAttempts` and `backoffRate` on `SolidActions.runStep()` were accepted but ignored, so a failing step ran once; `ctx.step()` now accepts them too. They take effect after you upgrade the SDK and redeploy. `maxAttempts` counts all attempts (default 3), waits start at 1 second and double, each at most 3600 seconds, and when every attempt fails the step throws `SolidActionsMaxStepRetriesError`. Waits count toward run time. Inside a retried step, nested steps, `now()`, `randomUUID()` and `sleep()` are ordinary calls.
