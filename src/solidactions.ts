@@ -113,7 +113,7 @@ import { createDoc } from './docs';
 // NOT merely when the legacy executor or globalParams is deleted.
 import { assertNotInRetriedStep, getCurrentPrimitives, getCurrentScope, nextFunctionID } from './invoke/runtime-scope';
 import { invokeStartChildWorkflow, invokeStartChildWorkflowByName } from './invoke/child-workflow';
-import type { WorkflowDescriptor, InvokeResult, InvokeCtx } from './invoke/types';
+import type { WorkflowDescriptor, InvokeCtx } from './invoke/types';
 // Task A.1 (Blaxel MVP): run-status-lifecycle extracted from SolidActions.run()
 // so runResident() can reuse the exact wire shapes without drift. Static import
 // is safe: secret-redaction is a leaf module (no transitive deps that
